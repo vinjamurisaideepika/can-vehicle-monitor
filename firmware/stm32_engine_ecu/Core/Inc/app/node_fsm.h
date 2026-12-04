@@ -16,7 +16,8 @@
  *                               +---------+   wait 1 s   +------------+
  *                               | BUS_OFF | -----------> | RECOVERING |--> RUNNING
  *                               +---------+ <----------- +------------+    (or DEGRADED)
- *                                          still bus-off
+ *                                         still bus-off after
+ *                                         NODE_RECOVERY_TIMEOUT_MS
  */
 #ifndef APP_NODE_FSM_H
 #define APP_NODE_FSM_H
@@ -26,6 +27,14 @@
 
 /** Time the node stays silent in BUS_OFF before it tries to rejoin. */
 #define NODE_BUSOFF_WAIT_MS        1000u
+
+/**
+ * How long RECOVERING waits for the controller to leave bus-off.
+ * ISO 11898-1: a bus-off node must see 128 x 11 recessive bits before it
+ * may rejoin = 1408 bit times = 11.3 ms at 125 kbit/s on an idle bus, and
+ * longer when other nodes are transmitting. 500 ms is a generous ceiling.
+ */
+#define NODE_RECOVERY_TIMEOUT_MS   500u
 
 typedef enum {
     NODE_INIT = 0,
