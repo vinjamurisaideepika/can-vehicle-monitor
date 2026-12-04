@@ -83,6 +83,7 @@ class BusMonitor:
         load_window_s: float = 1.0,
         on_event: Callable[[Event], None] | None = None,
         error_frame_holdoff_s: float = 1.0,
+        ignore_ids: set[int] | frozenset[int] = frozenset(),
     ):
         self.db = db or VehicleDatabase()
         self.bitrate = bitrate
@@ -90,8 +91,12 @@ class BusMonitor:
         self.on_event = on_event
         self.error_frame_holdoff_s = error_frame_holdoff_s
 
+        # ignore_ids: e.g. the node you listen through does not receive its own frames
+        self.ignore_ids = frozenset(ignore_ids)
         self.stats: dict[int, MessageStats] = {
-            fid: MessageStats(info.name, info.cycle_ms) for fid, info in self.db.messages.items()
+            fid: MessageStats(info.name, info.cycle_ms)
+            for fid, info in self.db.messages.items()
+            if fid not in self.ignore_ids
         }
         self.unknown_ids: dict[int, int] = {}
         self.events: deque[Event] = deque(maxlen=2000)
@@ -159,6 +164,8 @@ class BusMonitor:
             return out
 
         cid = msg.arbitration_id
+        if cid in self.ignore_ids:
+            return out
         st = self.stats.get(cid)
         if st is None or msg.is_extended_id:
             n = self.unknown_ids.get(cid, 0)
