@@ -1,0 +1,39 @@
+$ canmon sim --offline docs/results/simulated-faults.log --duration 22 --fault jitter@5+4 --fault crc@12 --fault mute@16+2
+scheduled fault: jitter at 5 s for 4 s
+scheduled fault: crc at 12 s for 1 s
+scheduled fault: mute at 16 s for 2 s
+wrote 336 frames (22 s) to docs/results/simulated-faults.log
+
+$ canmon report docs/results/simulated-faults.log -v
+       0.000 INFO  FIRST_SEEN      0x0C0 ENGINE_STATUS
+       0.000 INFO  FIRST_SEEN      0x3C0 BODY_STATUS
+       0.000 INFO  FIRST_SEEN      0x2A0 DASH_STATUS
+       0.000 INFO  DASH_WARNINGS   0x2A0 none
+      12.042 ERROR CHECKSUM        0x0C0 ENGINE_STATUS checksum 0xE5, expected 0xBF
+      12.142 ERROR CHECKSUM        0x0C0 ENGINE_STATUS checksum 0xF9, expected 0xA3
+      12.200 WARN  DASH_WARNINGS   0x2A0 E2E_ERROR
+      12.242 ERROR CHECKSUM        0x0C0 ENGINE_STATUS checksum 0xD6, expected 0x8C
+      12.342 ERROR CHECKSUM        0x0C0 ENGINE_STATUS checksum 0x66, expected 0x3C
+      12.442 ERROR CHECKSUM        0x0C0 ENGINE_STATUS checksum 0x6C, expected 0x36
+      12.542 ERROR CHECKSUM        0x0C0 ENGINE_STATUS checksum 0x56, expected 0x0C
+      12.600 WARN  DASH_WARNINGS   0x2A0 ENGINE_TIMEOUT E2E_ERROR
+      12.642 ERROR CHECKSUM        0x0C0 ENGINE_STATUS checksum 0xAB, expected 0xF1
+      12.742 ERROR CHECKSUM        0x0C0 ENGINE_STATUS checksum 0xE5, expected 0xBF
+      12.842 ERROR CHECKSUM        0x0C0 ENGINE_STATUS checksum 0xF9, expected 0xA3
+      12.942 ERROR CHECKSUM        0x0C0 ENGINE_STATUS checksum 0x3C, expected 0x66
+      13.200 WARN  DASH_WARNINGS   0x2A0 OVERSPEED E2E_ERROR
+      15.000 WARN  DASH_WARNINGS   0x2A0 OVERSPEED
+      16.600 ERROR TIMEOUT         0x0C0 ENGINE_STATUS missing for > 500 ms (5 periods)
+      16.600 WARN  DASH_WARNINGS   0x2A0 ENGINE_TIMEOUT
+      18.000 WARN  COUNTER_JUMP    0x3C0 BODY_STATUS counter 0 -> 5 (4 frame(s) lost)
+      18.042 INFO  RECOVERED       0x0C0 ENGINE_STATUS back after 2100 ms
+      18.200 WARN  DASH_WARNINGS   0x2A0 OVERSPEED E2E_ERROR
+      21.000 WARN  DASH_WARNINGS   0x2A0 OVERSPEED
+ID    name            frames  cycle    mean    std    min     max  e2e lost  rep  t/o
+0x0C0 ENGINE_STATUS      186    100   107.8   32.7     42     299   10    0    0    1
+0x2A0 DASH_STATUS        110    200   200.0    0.2    199     201    0    0    0    0
+0x3C0 BODY_STATUS         40    500   551.3  320.3    500    2500    0    4    0    0
+frames=336 error_frames=0 peak_load=1.8% @ 125 kbit/s
+events: CHECKSUM=10, COUNTER_JUMP=1, DASH_WARNINGS=8, FIRST_SEEN=3, RECOVERED=1, TIMEOUT=1
+verdict: PROBLEMS FOUND
+

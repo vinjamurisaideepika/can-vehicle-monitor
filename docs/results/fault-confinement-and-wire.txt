@@ -1,0 +1,25 @@
+$ canmon faultsim ack
+fault=ack ID 0x0C0 @ 125 kbit/s (model)
+attempt   t [ms]  TEC  state
+      1    0.984    8  error-active
+     12   11.808   96  error-warning
+     16   15.744  128  error-passive
+    200  208.576  128  error-passive
+no bus-off after 200 attempts: TEC stays at 128
+
+$ canmon faultsim bit0
+fault=bit0 ID 0x0C0 @ 125 kbit/s (model)
+attempt   t [ms]  TEC  state
+      1    0.144    8  error-active
+     12    1.728   96  error-warning
+     16    2.304  128  error-passive
+     32    5.632  256  bus-off
+bus-off after 32 attempts = 5.632 ms; recovery needs >= 11.264 ms of idle bus
+
+$ canmon wire 0C0 2C0B57732A051DF2
+ID 0x0C0 DLC 8 data 2C 0B 57 73 2A 05 1D F2
+SOF..CRC unstuffed (98 bits): 00001100000000010000010110000001011010101110111001100101010000001010001110111110010010000010110111
+SOF..CRC stuffed   (104 bits): 00001100000100001000001101100000101011010101110111001100101010000010101000111011111000100100000110110111
+stuff bits: 6   frame incl. intermission: 117 bits (worst case 135)
+at 125 kbit/s: SOF..EOF 114 bits = 912 us, with intermission 936 us
+
