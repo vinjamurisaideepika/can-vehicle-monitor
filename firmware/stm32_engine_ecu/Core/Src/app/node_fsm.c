@@ -62,10 +62,15 @@ node_action_t node_fsm_step(node_fsm_t *fsm, const node_inputs_t *in)
         break;
 
     case NODE_RECOVERING:
-        if (in->bus_off) {
-            enter(fsm, NODE_BUS_OFF, in->now_ms);
-        } else if (in_state_ms > 200u) {
+        /* The controller stays bus-off until it has seen 128 x 11
+         * recessive bits, so "still bus-off" right after the restart is
+         * expected and NOT a failure. Only give up after a timeout.
+         * (v1.0.0 jumped straight back to BUS_OFF here - see README,
+         * debugging case study #1.) */
+        if (!in->bus_off) {
             enter(fsm, in->dash_alive ? NODE_RUNNING : NODE_DEGRADED, in->now_ms);
+        } else if (in_state_ms >= NODE_RECOVERY_TIMEOUT_MS) {
+            enter(fsm, NODE_BUS_OFF, in->now_ms);
         }
         break;
 

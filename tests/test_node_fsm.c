@@ -75,6 +75,41 @@ static void test_recovery_back_to_running(void)
     CHECK(fsm.state == NODE_RUNNING);
 }
 
+/*
+ * Realistic bus-off recovery: after the restart the bxCAN keeps BOFF set
+ * until it has seen 128 x 11 recessive bits (>= 11.3 ms at 125 kbit/s,
+ * longer on a busy bus). The FSM must wait for that, not treat the first
+ * "still bus-off" sample as a failed recovery.
+ */
+static void test_recovery_takes_128x11_bits(void)
+{
+    static const uint32_t hw_recovery_ms[] = { 20u, 150u };
+    for (unsigned i = 0; i < sizeof hw_recovery_ms / sizeof hw_recovery_ms[0]; i++) {
+        reset(0);
+        in.dash_alive = true;
+        in.bus_off = true;
+        run_for(20);
+        CHECK(run_for(NODE_BUSOFF_WAIT_MS) == 1);
+        CHECK(fsm.state == NODE_RECOVERING);
+        CHECK(run_for(hw_recovery_ms[i]) == 0);  /* hardware still counting */
+        CHECK(fsm.state == NODE_RECOVERING);
+        in.bus_off = false;
+        run_for(10);
+        CHECK(fsm.state == NODE_RUNNING);
+        CHECK(fsm.recovery_attempts == 1u);
+    }
+}
+
+static void test_recovery_gives_up_and_retries(void)
+{
+    reset(0);
+    in.bus_off = true;            /* e.g. TX shorted to the bus: never recovers */
+    run_for(20);
+    int calls = run_for(10000);
+    CHECK(calls >= 5 && calls <= 8); /* one attempt every 1 s + timeout */
+    CHECK(fsm.state == NODE_BUS_OFF || fsm.state == NODE_RECOVERING);
+}
+
 static void test_tick_wraparound(void)
 {
     reset(0xFFFFFF00u);           /* HAL_GetTick() wraps after 49.7 days */
@@ -90,6 +125,8 @@ int main(void)
     test_startup_waits_for_dashboard();
     test_bus_off_is_silent_for_one_second();
     test_recovery_back_to_running();
+    test_recovery_takes_128x11_bits();
+    test_recovery_gives_up_and_retries();
     test_tick_wraparound();
     printf("node_fsm: all %d checks passed\n", passed);
     return 0;
