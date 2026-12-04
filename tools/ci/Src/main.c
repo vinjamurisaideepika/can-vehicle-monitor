@@ -103,7 +103,7 @@ static void MX_USART2_UART_Init(void)
 
 /* APB1 = 42 MHz. 42 MHz / 24 = 1.75 MHz time quantum (tq).
  * 1 bit = 1 (sync) + 10 (BS1) + 3 (BS2) = 14 tq -> 125 kbit/s, sample point 78.6 %
- * (close to the ESP32 TWAI's 80 %; SJW 2 tolerates the slower diode-bus edges) */
+ * (close to the ESP32 TWAI's 80 %; SJW 2 tolerates the slow pull-up edges of the single-wire bus) */
 static void MX_CAN1_Init(void)
 {
     hcan1.Instance                  = CAN1;

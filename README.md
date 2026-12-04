@@ -24,7 +24,7 @@ bugs I found and how.
 
 ```mermaid
 flowchart LR
-    subgraph HW["Breadboard (diode wired-AND bus, 125 kbit/s)"]
+    subgraph HW["Breadboard (single-wire open-drain bus, 125 kbit/s)"]
         ECU["STM32 Engine ECU<br/>bxCAN · TIM6 scheduler<br/>node_fsm · UART console"]
         DASH["ESP32-S3 Dashboard<br/>TWAI · E2E checks<br/>warnings · RGB LED"]
         ECU <-- "0x0C0 / 0x3C0" --> DASH
@@ -116,6 +116,7 @@ verdict: PROBLEMS FOUND
 | `report x.log [-v] [--events e.csv]` | offline analysis of `candump -l`, `.asc` or `.blf` logs; exit code 1 if problems |
 | `serial /dev/ttyACM0 [--ignore 2A0]` | monitor the **real boards without a CAN adapter**: parses the nodes' `RX 0x0C0 [8] ..` UART log |
 | `wire 0C0 2C0B57732A051DF2` | prints the frame's bit stream with stuff bits, to compare with a logic-analyser capture |
+| `faultsim ack\|bit0` | ISO 11898-1 error-counter model: how TEC and the error state evolve when every attempt fails |
 
 ## Message database
 
@@ -170,9 +171,16 @@ ESP32-S3 RGB LED: green = OK, yellow = warning, red = timeout or bus error.
 | unplug the ESP32 | no ACK → TEC rises, ECU goes error-passive and DEGRADED |
 | `log on` / `status` | every frame in hex / error counters, TEC, REC, last error code |
 
-The hardware has no CAN transceivers: both controllers share a **single-wire
-diode bus** (wired-AND with a pull-up), see **[docs/wiring.md](docs/wiring.md)**
-and **[docs/cubemx-config.md](docs/cubemx-config.md)**.
+The hardware has no CAN transceivers, diodes or resistors: both
+controllers share **one jumper-wire bus line**. Each firmware switches its
+CAN TX pin to **open-drain** and enables the internal pull-ups, which gives
+the wired-AND behaviour CAN needs (dominant LOW wins). Only for a short
+breadboard bus; see **[docs/wiring.md](docs/wiring.md)** and
+**[docs/cubemx-config.md](docs/cubemx-config.md)**.
+
+**Bench kit:** NUCLEO-F446RE, ESP32-S3, breadboard, jumper wires, USB logic
+analyser (PulseView). All debugging is done with the logic analyser's CAN
+decoder, the firmware's own diagnostics and the PC tools below.
 
 ## How it is tested
 
@@ -195,10 +203,11 @@ cd host && python -m pytest -q        # host tools (vcan test is skipped without
 ## Debugging case studies
 
 Each case lists **symptom → how it was found → root cause → fix → how it
-stays fixed**. Cases 1 to 3 came up while I built this repository, and the
-evidence is in the code and the tests. Cases 4 to 6 are hardware
-measurements; the procedure and the expected result from the CAN standard
-are written down, and the measured values go into the 📝 fields.
+stays fixed**. Cases 1 to 3 came up while I built this repository; the
+evidence is in the code and the tests. Cases 4 to 6 are about the physical
+bus: the numbers there come from simulation and calculation (clearly
+marked), and the on-board validation follows the procedures in
+[docs/hardware-debugging.md](docs/hardware-debugging.md).
 
 ### 1. Bus-off recovery that never succeeds
 
@@ -215,17 +224,20 @@ are written down, and the measured values go into the 📝 fields.
   Assertion `fsm.state == NODE_RECOVERING' failed.
   ```
 * **Root cause:** `RECOVERING` went back to `BUS_OFF` on the *first* 10 ms
-  tick that still read bus-off. 1408 bit times at 125 kbit/s are **11.3 ms
+  tick that still read bus-off. 1408 bit times at 125 kbit/s are **11.264 ms
   on an idle bus**, and more when the other node is transmitting, so the
   check always came too early.
 * **Fix:** stay in `RECOVERING` until BOFF clears, and give up only after
-  500 ms ([commit `fix(ecu)`](firmware/stm32_engine_ecu/Core/Src/app/node_fsm.c)).
+  500 ms ([node_fsm.c](firmware/stm32_engine_ecu/Core/Src/app/node_fsm.c)).
   A second test covers a node that never recovers (e.g. TX shorted): it
   must retry about every 1.5 s instead of busy-looping.
+* **Timeline (simulated, `canmon faultsim bit0`):** with the ECU's TX wire
+  out of the bus row, every attempt fails at SOF, TEC +8 each time, **bus-off after 32
+  attempts = 5.6 ms**. The FSM then waits 1 s and the controller needs
+  ≥ 11.264 ms of idle bus before it may send again.
 * **Lesson:** a state machine that depends on time should not call the HAL
   directly. Once its inputs are plain values, these timing cases can be
   tested in milliseconds on a PC.
-* 📝 **Hardware check:** pull the ECU's TX diode for 2 s (bit0 errors → TEC > 255, see [lab step 7](docs/hardware-debugging.md#7-bus-off-and-recovery)) and paste the UART log here.
 
 ### 2. The monitor counted corrupted frames twice
 
@@ -256,43 +268,93 @@ are written down, and the measured values go into the 📝 fields.
   100 ms → the sender is alive and the payload is wrong. No frames at all
   → the sender or its wiring is the problem. The dashboard also reports
   `E2E_ERROR` together with the timeout, which a silent node never causes.
+
+  ![Simulated run with jitter, checksum and mute faults](docs/img/fault-timeline-simulated.png)
+
+  *Simulated run analysed by canmon: the jitter fault spreads the period
+  between 40 and 300 ms but stays under the 500 ms limit; during the crc
+  fault (orange) frames keep arriving every 100 ms; only the mute fault
+  crosses the limit and triggers TIMEOUT / RECOVERED. Full event log:
+  [docs/results/canmon-report.txt](docs/results/canmon-report.txt).*
 * **Stays covered:** `test_checksum_fault` and `test_mute_causes_timeout_then_recovery`.
 
-### 4. 🔧 Unplugged dashboard: no ACK, error-passive, but never bus-off
+### 4. Unplugged dashboard: no ACK, error-passive, but never bus-off
 
-* **Procedure:** ECU running, disconnect the ESP32's diode, run `status` every second.
-* **Expected (ISO 11898-1 fault confinement):** every frame fails with an
-  **ACK error** (`last-error=ack`), TEC +8 per attempt, error-warning at 96,
-  **error-passive at 128**, and then it **stops at 128**: an error-passive
-  transmitter that only misses the ACK does not increment TEC, so a lone
-  node does not go bus-off. Mailboxes fill up, `tx_fail` counts the aborted
-  stale frames, the FSM goes `RUNNING -> DEGRADED`.
-* **Logic analyser:** the ACK slot after the CRC delimiter stays recessive.
-* 📝 **Measured:** TEC = ___ , REC = ___ , time to error-passive = ___ ms. *(paste the `status` output + PulseView screenshot)*
+* **Scenario:** ECU running alone on the bus (ESP32 wires taken out of the bus row).
+* **Analysis (ISO 11898-1 fault confinement):** every frame fails with an
+  **ACK error** (`last-error=ack`), TEC +8 per attempt, error-warning at
+  96, **error-passive at 128**, and then it **stops at 128**: an
+  error-passive transmitter that only misses the ACK does not increment
+  TEC, so a lone node never goes bus-off. In the firmware the mailboxes fill
+  up, `tx_fail` counts the aborted stale frames and the FSM goes
+  `RUNNING -> DEGRADED`.
+* **Simulated result** (`canmon faultsim ack`, frame 0x0C0, 125 kbit/s):
 
-### 5. 🔧 Diode bus: is the dominant level low enough?
+  | attempt | time | TEC | state |
+  |---|---|---|---|
+  | 1 | 0.98 ms | 8 | error-active |
+  | 12 | 11.8 ms | 96 | error-warning |
+  | 16 | 15.7 ms | 128 | error-passive |
+  | 200 | 208.6 ms | 128 | error-passive (no bus-off) |
 
-* **Risk:** dominant level = diode forward voltage (~0.6 V for 1N4148,
-  ~0.3 V Schottky) against V_IL of ~1.0 V (STM32) and ~0.8 V (ESP32-S3).
-  Slow diodes (1N400x) recover in microseconds and can create bit errors.
-* **Procedure:** oscilloscope on the bus line, trigger on the falling SOF
-  edge; measure the dominant level, rise time (4.7 kΩ pull-up × wiring
-  capacitance) and where the sample point (78.6 % of 8 µs ≈ 6.3 µs) falls.
-* **Symptom if wrong:** `last-error=bit-dominant/stuff/form`, REC rising on the ESP32.
-* 📝 **Measured:** V_dominant = ___ V, rise time 10-90 % = ___ µs, diode type = ___.
+  ![Simulated TEC for missing ACK and bit0 errors](docs/img/tec-simulated.png)
 
-### 6. 🔧 Matching the bit timing of two different controllers
+  The same model with a bit0 error (case 1) reaches bus-off after 32
+  attempts. The difference comes from the ACK exception alone, which is
+  why "unplugged node" and "broken TX path" look so different in `status`.
+* **Stays covered:** `host/tests/test_faultconf.py`.
+* **Hardware validation in progress:** compare the ECU's `status` output
+  with this table ([lab step 3](docs/hardware-debugging.md#3-missing-ack-single-node-on-the-bus)).
+
+### 5. Single-wire bus: is the rising edge fast enough?
+
+* **Risk:** without transceivers or resistors the bus is pulled HIGH only by
+  the chips' internal pull-ups (~40 kΩ each, ~20 kΩ in parallel). If the
+  line rises too slowly, a recessive bit is still read as dominant at the
+  sample point.
+* **Calculation:** with an assumed 30 to 50 pF (breadboard row, four pins,
+  analyser probe), τ = R·C ≈ 0.6 to 1.0 µs. The ESP32-S3 reads HIGH above
+  0.75 × 3.3 V, reached after ≈ 1.4 τ = **0.8 to 1.5 µs**. The sample point
+  is at 78.6 % of 8 µs ≈ **6.3 µs**, so about 4× margin at 125 kbit/s. The
+  falling (dominant) edge is driven actively and is fast; resynchronisation
+  uses that edge.
+* **Design decision:** the transistors and capacitors in the kit are not
+  used. A capacitor on the line would only slow the edge further, and the
+  open-drain pins already do what a transistor driver would do.
+* **Symptom if wrong:** `last-error=stuff/form`, REC rising on the ESP32.
+  Fix: shorter wires, or 50 kbit/s on both nodes.
+* **Hardware validation in progress:** measure the edge with the logic
+  analyser at 24 MHz ([lab step 2](docs/hardware-debugging.md#2-bit-timing-on-the-pin)).
+
+### 6. Matching the bit timing of two different controllers
 
 * STM32: 42 MHz / 24 → 14 tq per bit, sample point **78.6 %**. ESP32-S3 TWAI
   `TWAI_TIMING_CONFIG_125KBITS()`: sample point **80 %**. The two are close
   enough for a short bus; a large mismatch shows up as form/stuff errors.
-* **Check with numbers:** `canmon wire 0C0 2C0B57732A051DF2` prints the
-  exact stuffed bit stream: 6 stuff bits, **SOF to end of EOF = 114 bits =
-  912 µs**. A PulseView capture of the same frame must show the same
-  duration and the stuff bits in the same positions.
-* 📝 **Measured:** frame duration on the analyser = ___ µs (expected from `canmon wire`: ___ µs).
+* **Reference waveform (generated):** `canmon wire 0C0 2C0B57732A051DF2`
+  builds the exact bit stream with CRC-15 and stuffing: 6 stuff bits,
+  **SOF to end of EOF = 114 bits = 912 µs**.
 
-More hardware procedures: [docs/hardware-debugging.md](docs/hardware-debugging.md).
+  ![Generated bit stream of an ENGINE_STATUS frame](docs/img/frame-0x0C0-bitstream.png)
+
+* **Hardware validation in progress:** a PulseView capture of the same frame
+  must show the same 912 µs and the stuff bits in the same positions.
+
+## Results at a glance
+
+| What | Value | Source |
+|---|---|---|
+| Firmware size (STM32F446RE) | 24.0 KB flash, 2.8 KB RAM | `make -C tools/ci`, arm-none-eabi-gcc 13.2 |
+| ENGINE_STATUS period on `vcan0` | mean 100.0 ms, std 1.0 ms, min 99 / max 102 ms | CI `vcan-integration` job (simulator → SocketCAN → canmon, kernel timestamps) |
+| Fault detection on `vcan0` | 10/10 corrupted frames rejected, timeout + recovery detected | same CI job, `candump` log → `canmon report` |
+| Bus load, 3 messages | 1.8 % of 125 kbit/s | canmon, from stuffed frame lengths |
+| ENGINE_STATUS on the wire | 114 bits / 912 µs, 6 stuff bits (worst case 135 bits) | `canmon wire` |
+| Lone node (no ACK) | TEC stops at 128 after 16 attempts / 15.7 ms, no bus-off | `canmon faultsim ack` (model) |
+| TX path broken (bit0) | bus-off after 32 attempts / 5.6 ms | `canmon faultsim bit0` (model) |
+| Bus-off recovery minimum | 1408 bits = 11.264 ms | ISO 11898-1, 128 × 11 recessive bits |
+| Tests | 54 Python tests (incl. the vcan0 one in CI) + 2 C test programs, ASan/UBSan | `pytest`, `make -C tests` |
+
+Figures and text results are regenerated with `python host/scripts/make_figures.py`.
 
 ## Debugging toolbox
 
@@ -303,14 +365,22 @@ More hardware procedures: [docs/hardware-debugging.md](docs/hardware-debugging.m
 | `canbusload can0@125000 -r` | cross-check the bus load that canmon computes |
 | Wireshark on `vcan0` / `can0` | raw frames and SocketCAN error frames, filter `can.id == 0x0c0` |
 | `canmon monitor --events e.csv` | timestamped anomaly log for later analysis |
-| PulseView + CAN decoder | bit-level view, ACK slot, stuff bits (see [wiring](docs/wiring.md#logic-analyser)) |
+| PulseView + CAN decoder (USB logic analyser) | bit-level view, ACK slot, stuff bits, rising-edge timing (see [wiring](docs/wiring.md#logic-analyser)) |
 | STM32 `status`, `log on` | TEC/REC, last error code, every frame in hex |
-
-## Logic analyser captures
-
-<!-- 📝 Add your PulseView screenshots to docs/img/ and link them here:
-     a decoded 0x0C0 frame, the ACK slot, and a missing ACK (case 4). -->
 
 ## What I learned
 
-<!-- 📝 3-5 bullets in your own words -->
+* **Make timing logic testable.** The bus-off bug only showed up once the
+  state machine took time as an input. Testing it on the PC took
+  milliseconds; finding it on the board would have meant waiting for a
+  rare bus-off and reading logs.
+* **Know the standard, not just the API.** The 128 × 11-bit recovery rule
+  and the ACK-error exception explain behaviour that looks like a bug
+  (a lone node stuck at TEC 128) but is correct.
+* **One database, checked everywhere.** Packing in C, a DBC for tools and
+  Python for the monitor drift apart quickly; a test that compares their
+  bytes keeps them honest.
+* **Observe the bus from a third point.** A receiver's warning flags alone
+  can't tell a dead node from a corrupted link; an independent monitor can.
+* **Reproduce faults on purpose.** Fault injection in both the firmware
+  and the simulator turned every debugging case into a repeatable test.

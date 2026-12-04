@@ -14,6 +14,16 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+/* Transceiver-less single-wire bus (docs/wiring.md): TX is switched to
+ * open-drain and both pins get the internal pull-up, so PA11 and PA12 can
+ * be wired straight to the bus line. Set to 0 when using a transceiver. */
+#ifndef CAN_BUS_OPEN_DRAIN
+#define CAN_BUS_OPEN_DRAIN 1
+#endif
+#define CAN_BUS_GPIO_PORT  GPIOA
+#define CAN_BUS_RX_PIN     GPIO_PIN_11
+#define CAN_BUS_TX_PIN     GPIO_PIN_12
+
 typedef struct {
     uint32_t id;
     uint8_t  dlc;

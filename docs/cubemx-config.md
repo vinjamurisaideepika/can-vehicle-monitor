@@ -25,6 +25,12 @@ location `firmware/`, answer **Yes** to default peripheral initialisation.
 | **USART2** | 115200 8N1 | NVIC: USART2 global interrupt |
 | **NVIC** | EXTI line[15:10] | tick (button B1) |
 
+**Pins for the single-wire bus:** CubeMX makes PA12 push-pull. You don't
+need to change that in CubeMX: `can_drv_init()` switches PA11/PA12 to
+open-drain with internal pull-ups before starting CAN (see
+[wiring.md](wiring.md)). Set `CAN_BUS_OPEN_DRAIN` to 0 if you later use a
+real transceiver.
+
 Bit timing explained: 42 MHz / 24 = 1.75 MHz → one tq = 571 ns.
 One bit = 1 (sync) + 10 + 3 = 14 tq = 8 µs → **125 kbit/s**, sampled at
 11/14 = **78.6 %** of the bit (the ESP32 TWAI samples at 80 %).

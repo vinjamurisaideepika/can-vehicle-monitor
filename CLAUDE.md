@@ -1,6 +1,6 @@
 # CAN Bus Vehicle Monitoring System - context for Claude Code
 
-Two CAN nodes at 125 kbit/s on a transceiver-less diode bus:
+Two CAN nodes at 125 kbit/s on a transceiver-less single-wire bus (open-drain TX + pull-ups):
 STM32 NUCLEO-F446RE "Engine ECU" (bxCAN, HAL) and ESP32-S3 "Dashboard" (TWAI, Arduino).
 
 ## Layout

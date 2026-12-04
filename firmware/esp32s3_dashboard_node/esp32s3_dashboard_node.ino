@@ -2,9 +2,9 @@
  * CAN Vehicle Monitor - Dashboard node (ESP32-S3, built-in TWAI controller).
  *
  * "TWAI" (Two-Wire Automotive Interface) is Espressif's name for its
- * classic CAN 2.0 controller. Like any CAN controller it needs a
- * transceiver - or, on a breadboard, the diode wired-AND bus described in
- * docs/wiring.md.
+ * classic CAN 2.0 controller. Like any CAN controller it normally needs a
+ * transceiver. On the breadboard both nodes share one wire instead: TX is
+ * open-drain, RX and TX have pull-ups (docs/wiring.md).
  *
  * What this node does:
  *   - receives ENGINE_STATUS (0x0C0) and BODY_STATUS (0x3C0) from the ECU
@@ -16,10 +16,12 @@
  *   - RGB LED: green = OK, yellow = warning, red = timeout / bus problem
  *
  * Board : ESP32-S3-DevKitC-1, Arduino-ESP32 core 3.x, Serial Monitor 115200
- * Pins  : GPIO4 = TWAI TX, GPIO5 = TWAI RX
+ * Pins  : GPIO4 = TWAI TX (open-drain), GPIO5 = TWAI RX, both on the bus wire
  */
 #include <Arduino.h>
+#include "driver/gpio.h"
 #include "driver/twai.h"
+#include "hal/gpio_ll.h"
 #include "can_messages.h"  // identical copy of firmware/common/can_messages.h
 
 static const gpio_num_t PIN_CAN_TX = GPIO_NUM_4;
@@ -56,6 +58,15 @@ static void canStart() {
   twai_filter_config_t f = TWAI_FILTER_CONFIG_ACCEPT_ALL();
 
   ESP_ERROR_CHECK(twai_driver_install(&g, &t, &f));
+
+  // Single-wire bus without transceiver: make TX open-drain (it can only
+  // pull the line LOW) and enable the pull-ups. Done after install, because
+  // the driver configures the pins; gpio_ll_od_enable only sets the pad's
+  // open-drain bit and keeps TX routed to the TWAI controller.
+  gpio_ll_od_enable(&GPIO, PIN_CAN_TX);
+  gpio_pullup_en(PIN_CAN_TX);
+  gpio_pullup_en(PIN_CAN_RX);
+
   ESP_ERROR_CHECK(twai_start());
   Serial.println("TWAI started: 125 kbit/s, TX=GPIO4 RX=GPIO5");
 }
