@@ -11,3 +11,10 @@ tools/ci/vendor/
 *.launch
 .DS_Store
 tests/test_can_messages
+tests/test_node_fsm
+tests/test_vehicle_sim
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+.venv/

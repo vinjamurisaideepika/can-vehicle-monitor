@@ -11,20 +11,12 @@
  *   every 500 ms : BODY_STATUS (0x3C0)
  *   every 1 s    : monitor line on UART (if enabled)
  *
- * Node state machine:
- *
- *        +------+  CAN started   +---------+  no DASH_STATUS   +----------+
- *        | INIT | -------------> | RUNNING | ----------------> | DEGRADED |
- *        +------+                +---------+ <---------------- +----------+
- *                                     |       DASH_STATUS back       |
- *                     bus-off (TEC>255)|                              | bus-off
- *                                     v                              v
- *                               +---------+   wait 1 s   +------------+
- *                               | BUS_OFF | -----------> | RECOVERING |--> RUNNING
- *                               +---------+              +------------+    (or DEGRADED)
+ * The node state machine lives in node_fsm.c (pure C, unit-tested on the
+ * host); this file feeds it inputs and executes the action it returns.
  */
 #include "app/app.h"
 #include "app/can_driver.h"
+#include "app/node_fsm.h"
 #include "app/uart_console.h"
 #include "app/vehicle_sim.h"
 #include "can_messages.h"
@@ -40,25 +32,10 @@ extern UART_HandleTypeDef huart2;
 
 #define FW_VERSION       "1.0.0"
 #define TICK_MS          10u
-#define BUSOFF_WAIT_MS   1000u
 #define DASH_TIMEOUT_MS  (CAN_PERIOD_DASH_MS * CAN_TIMEOUT_PERIODS)
 #define FAULT_FRAMES     10u
 
-/* -------------------------------------------------------- state machine */
-typedef enum {
-    NODE_INIT = 0,
-    NODE_RUNNING,
-    NODE_DEGRADED,
-    NODE_BUS_OFF,
-    NODE_RECOVERING
-} node_state_t;
-
-static const char *const k_state_names[] = {
-    "INIT", "RUNNING", "DEGRADED", "BUS_OFF", "RECOVERING"
-};
-
-static node_state_t s_state = NODE_INIT;
-static uint32_t     s_state_entered_ms;
+static node_fsm_t s_fsm;
 
 /* ---------------------------------------------------------- variables */
 static volatile uint32_t s_ticks;      /* TIM6 100 Hz */
@@ -79,16 +56,6 @@ static dash_status_t s_dash;
 static uint32_t      s_dash_e2e_errors;
 
 /* ======================================================= state machine */
-static void enter_state(node_state_t next)
-{
-    if (next == s_state) {
-        return;
-    }
-    printf("[state] %s -> %s\r\n", k_state_names[s_state], k_state_names[next]);
-    s_state = next;
-    s_state_entered_ms = HAL_GetTick();
-}
-
 static bool dash_alive(uint32_t now)
 {
     return s_dash_seen && (now - s_dash_last_ms) < DASH_TIMEOUT_MS;
@@ -96,53 +63,28 @@ static bool dash_alive(uint32_t now)
 
 static void state_machine_run(void)
 {
-    uint32_t now = HAL_GetTick();
-    bool bus_off = (can_drv_bus_state() == CAN_BUS_OFF);
+    node_inputs_t in;
+    in.now_ms     = HAL_GetTick();
+    in.bus_off    = (can_drv_bus_state() == CAN_BUS_OFF);
+    in.dash_alive = dash_alive(in.now_ms);
 
-    switch (s_state) {
-    case NODE_INIT:
-        enter_state(NODE_DEGRADED); /* until we hear the dashboard */
-        break;
+    node_action_t act = node_fsm_step(&s_fsm, &in);
 
-    case NODE_RUNNING:
-        if (bus_off) {
-            enter_state(NODE_BUS_OFF);
-        } else if (!dash_alive(now)) {
+    if (s_fsm.changed) {
+        if (s_fsm.prev == NODE_RUNNING && s_fsm.state == NODE_DEGRADED) {
             printf("[warn] DASH_STATUS timeout (> %lu ms)\r\n", (unsigned long)DASH_TIMEOUT_MS);
-            enter_state(NODE_DEGRADED);
         }
-        break;
-
-    case NODE_DEGRADED:
-        if (bus_off) {
-            enter_state(NODE_BUS_OFF);
-        } else if (dash_alive(now)) {
-            enter_state(NODE_RUNNING);
-        }
-        break;
-
-    case NODE_BUS_OFF:
-        /* Stay quiet for a while before trying to rejoin the bus. */
-        if (now - s_state_entered_ms >= BUSOFF_WAIT_MS) {
-            printf("[info] attempting bus-off recovery\r\n");
-            can_drv_recover();
-            enter_state(NODE_RECOVERING);
-        }
-        break;
-
-    case NODE_RECOVERING:
-        if (bus_off) {
-            enter_state(NODE_BUS_OFF);
-        } else if (now - s_state_entered_ms > 200u) {
-            enter_state(dash_alive(now) ? NODE_RUNNING : NODE_DEGRADED);
-        }
-        break;
+        printf("[state] %s -> %s\r\n", node_state_name(s_fsm.prev), node_state_name(s_fsm.state));
+    }
+    if (act == NODE_ACT_START_RECOVERY) {
+        printf("[info] attempting bus-off recovery #%lu\r\n", (unsigned long)s_fsm.recovery_attempts);
+        can_drv_recover();
     }
 }
 
 static bool tx_allowed(void)
 {
-    return !s_tx_muted && (s_state == NODE_RUNNING || s_state == NODE_DEGRADED);
+    return !s_tx_muted && node_fsm_tx_allowed(&s_fsm);
 }
 
 /* ========================================================= transmit */
@@ -241,7 +183,7 @@ static void print_status(void)
     can_drv_get_stats(&st);
     static const char *const bus_names[] = { "error-active", "error-warning", "error-passive", "bus-off" };
 
-    printf("FW %s | state %s | drive %s | tx %s\r\n", FW_VERSION, k_state_names[s_state],
+    printf("FW %s | state %s | drive %s | tx %s\r\n", FW_VERSION, node_state_name(s_fsm.state),
            vehicle_sim_mode_name(vehicle_sim_get_mode()), s_tx_muted ? "MUTED" : "on");
     printf("CAN  %s TEC=%u REC=%u last-error=%s\r\n", bus_names[can_drv_bus_state()],
            st.tec, st.rec, can_drv_lec_name(st.last_error));
@@ -322,7 +264,7 @@ static void print_monitor_line(void)
     vehicle_sim_get_engine(&e);
     can_drv_get_stats(&st);
     printf("[%-10s] %-6s spd=%3u km/h rpm=%4u gear=%u cool=%3d C | tx=%lu rx=%lu TEC=%u REC=%u\r\n",
-           k_state_names[s_state], vehicle_sim_mode_name(vehicle_sim_get_mode()),
+           node_state_name(s_fsm.state), vehicle_sim_mode_name(vehicle_sim_get_mode()),
            e.speed_kmh, e.rpm, e.gear, e.coolant_c,
            (unsigned long)st.tx_ok, (unsigned long)st.rx_ok, st.tec, st.rec);
 }
@@ -330,7 +272,7 @@ static void print_monitor_line(void)
 static void update_led(uint32_t ticks)
 {
     GPIO_PinState on;
-    switch (s_state) {
+    switch (s_fsm.state) {
     case NODE_RUNNING:  on = ((ticks / 50u) % 2u) ? GPIO_PIN_SET : GPIO_PIN_RESET; break; /* 1 Hz */
     case NODE_DEGRADED: on = ((ticks / 10u) % 2u) ? GPIO_PIN_SET : GPIO_PIN_RESET; break; /* 5 Hz */
     case NODE_BUS_OFF:  on = GPIO_PIN_SET;   break;                                      /* solid */
@@ -352,7 +294,7 @@ void app_init(void)
         printf("CAN1 started (125 kbit/s, PA11=RX PA12=TX)\r\n");
     }
     print_help();
-    s_state_entered_ms = HAL_GetTick();
+    node_fsm_init(&s_fsm, HAL_GetTick());
     HAL_TIM_Base_Start_IT(&htim6);
 }
 
