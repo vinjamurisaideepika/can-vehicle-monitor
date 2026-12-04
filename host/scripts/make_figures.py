@@ -88,7 +88,7 @@ def tec_curves() -> None:
     fig, ax = plt.subplots(figsize=(8, 3.6))
     for fault, color, label in (
         ("ack", BLUE, "no ACK (dashboard unplugged)"),
-        ("bit0", RED, "bit0 error (ECU TX diode open)"),
+        ("bit0", RED, "bit0 error (ECU TX wire disconnected)"),
     ):
         run = simulate_tx_errors(fault, FRAME_ID, FRAME_DATA, max_attempts=40)
         ax.step(

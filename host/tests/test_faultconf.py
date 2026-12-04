@@ -17,7 +17,7 @@ def test_lone_node_never_goes_bus_off():
     assert {a.tec for a in run.attempts[16:]} == {128}
 
 
-def test_tx_diode_open_goes_bus_off_after_32_attempts():
+def test_tx_disconnected_goes_bus_off_after_32_attempts():
     run = simulate_tx_errors("bit0", *FRAME)
     assert len(run.attempts) == 32
     assert run.attempts[-1].tec == 256

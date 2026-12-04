@@ -52,7 +52,7 @@ def simulate_tx_errors(
     """Retransmit one frame that always fails.
 
     fault="ack":  nobody acknowledges (lone node). Error found at the ACK slot.
-    fault="bit0": the node cannot drive the bus dominant (TX diode open).
+    fault="bit0": the node cannot drive the bus dominant (TX wire not connected to the bus).
                   Error found at SOF.
     """
     if fault == "ack":

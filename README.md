@@ -24,7 +24,7 @@ bugs I found and how.
 
 ```mermaid
 flowchart LR
-    subgraph HW["Breadboard (diode wired-AND bus, 125 kbit/s)"]
+    subgraph HW["Breadboard (single-wire open-drain bus, 125 kbit/s)"]
         ECU["STM32 Engine ECU<br/>bxCAN · TIM6 scheduler<br/>node_fsm · UART console"]
         DASH["ESP32-S3 Dashboard<br/>TWAI · E2E checks<br/>warnings · RGB LED"]
         ECU <-- "0x0C0 / 0x3C0" --> DASH
@@ -171,9 +171,16 @@ ESP32-S3 RGB LED: green = OK, yellow = warning, red = timeout or bus error.
 | unplug the ESP32 | no ACK → TEC rises, ECU goes error-passive and DEGRADED |
 | `log on` / `status` | every frame in hex / error counters, TEC, REC, last error code |
 
-The hardware has no CAN transceivers: both controllers share a **single-wire
-diode bus** (wired-AND with a pull-up), see **[docs/wiring.md](docs/wiring.md)**
-and **[docs/cubemx-config.md](docs/cubemx-config.md)**.
+The hardware has no CAN transceivers, diodes or resistors: both
+controllers share **one jumper-wire bus line**. Each firmware switches its
+CAN TX pin to **open-drain** and enables the internal pull-ups, which gives
+the wired-AND behaviour CAN needs (dominant LOW wins). Only for a short
+breadboard bus; see **[docs/wiring.md](docs/wiring.md)** and
+**[docs/cubemx-config.md](docs/cubemx-config.md)**.
+
+**Bench kit:** NUCLEO-F446RE, ESP32-S3, breadboard, jumper wires, USB logic
+analyser (PulseView). All debugging is done with the logic analyser's CAN
+decoder, the firmware's own diagnostics and the PC tools below.
 
 ## How it is tested
 
@@ -224,8 +231,8 @@ marked), and the on-board validation follows the procedures in
   500 ms ([node_fsm.c](firmware/stm32_engine_ecu/Core/Src/app/node_fsm.c)).
   A second test covers a node that never recovers (e.g. TX shorted): it
   must retry about every 1.5 s instead of busy-looping.
-* **Timeline (simulated, `canmon faultsim bit0`):** with the ECU's TX diode
-  open, every attempt fails at SOF, TEC +8 each time, **bus-off after 32
+* **Timeline (simulated, `canmon faultsim bit0`):** with the ECU's TX wire
+  out of the bus row, every attempt fails at SOF, TEC +8 each time, **bus-off after 32
   attempts = 5.6 ms**. The FSM then waits 1 s and the controller needs
   ≥ 11.264 ms of idle bus before it may send again.
 * **Lesson:** a state machine that depends on time should not call the HAL
@@ -273,7 +280,7 @@ marked), and the on-board validation follows the procedures in
 
 ### 4. Unplugged dashboard: no ACK, error-passive, but never bus-off
 
-* **Scenario:** ECU running alone on the bus (ESP32 diode removed).
+* **Scenario:** ECU running alone on the bus (ESP32 wires taken out of the bus row).
 * **Analysis (ISO 11898-1 fault confinement):** every frame fails with an
   **ACK error** (`last-error=ack`), TEC +8 per attempt, error-warning at
   96, **error-passive at 128**, and then it **stops at 128**: an
@@ -299,20 +306,25 @@ marked), and the on-board validation follows the procedures in
 * **Hardware validation in progress:** compare the ECU's `status` output
   with this table ([lab step 3](docs/hardware-debugging.md#3-missing-ack-single-node-on-the-bus)).
 
-### 5. Diode bus: is the dominant level low enough?
+### 5. Single-wire bus: is the rising edge fast enough?
 
-* **Risk:** dominant level = diode forward voltage (~0.6 V for 1N4148,
-  ~0.3 V Schottky) against V_IL of ~1.0 V (STM32) and ~0.8 V (ESP32-S3).
-  Slow diodes (1N400x) recover in microseconds and can create bit errors.
-* **Calculation:** the recessive edge is the 4.7 kΩ pull-up charging the
-  bus capacitance. With an assumed 30 to 50 pF (breadboard rows, two pins,
-  short jumpers), τ = 0.14 to 0.24 µs and the 10-90 % rise time is
-  2.2 τ ≈ **0.3 to 0.5 µs**. The sample point is at 78.6 % of 8 µs ≈ 6.3 µs,
-  so there is more than 10× margin. The design only becomes marginal with
-  long wires or a slow rectifier diode.
-* **Symptom if wrong:** `last-error=bit-dominant/stuff/form`, REC rising on the ESP32.
-* **Hardware validation in progress:** oscilloscope procedure in
-  [lab step 0 and 2](docs/hardware-debugging.md#0-before-anything-is-connected).
+* **Risk:** without transceivers or resistors the bus is pulled HIGH only by
+  the chips' internal pull-ups (~40 kΩ each, ~20 kΩ in parallel). If the
+  line rises too slowly, a recessive bit is still read as dominant at the
+  sample point.
+* **Calculation:** with an assumed 30 to 50 pF (breadboard row, four pins,
+  analyser probe), τ = R·C ≈ 0.6 to 1.0 µs. The ESP32-S3 reads HIGH above
+  0.75 × 3.3 V, reached after ≈ 1.4 τ = **0.8 to 1.5 µs**. The sample point
+  is at 78.6 % of 8 µs ≈ **6.3 µs**, so about 4× margin at 125 kbit/s. The
+  falling (dominant) edge is driven actively and is fast; resynchronisation
+  uses that edge.
+* **Design decision:** the transistors and capacitors in the kit are not
+  used. A capacitor on the line would only slow the edge further, and the
+  open-drain pins already do what a transistor driver would do.
+* **Symptom if wrong:** `last-error=stuff/form`, REC rising on the ESP32.
+  Fix: shorter wires, or 50 kbit/s on both nodes.
+* **Hardware validation in progress:** measure the edge with the logic
+  analyser at 24 MHz ([lab step 2](docs/hardware-debugging.md#2-bit-timing-on-the-pin)).
 
 ### 6. Matching the bit timing of two different controllers
 
@@ -353,7 +365,7 @@ Figures and text results are regenerated with `python host/scripts/make_figures.
 | `canbusload can0@125000 -r` | cross-check the bus load that canmon computes |
 | Wireshark on `vcan0` / `can0` | raw frames and SocketCAN error frames, filter `can.id == 0x0c0` |
 | `canmon monitor --events e.csv` | timestamped anomaly log for later analysis |
-| PulseView + CAN decoder | bit-level view, ACK slot, stuff bits (see [wiring](docs/wiring.md#logic-analyser)) |
+| PulseView + CAN decoder (USB logic analyser) | bit-level view, ACK slot, stuff bits, rising-edge timing (see [wiring](docs/wiring.md#logic-analyser)) |
 | STM32 `status`, `log on` | TEC/REC, last error code, every frame in hex |
 
 ## What I learned
