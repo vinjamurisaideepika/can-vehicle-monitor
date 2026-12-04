@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "canmon"
 version = "1.0.0"
 description = "SocketCAN monitor, DBC decoder, E2E checker and two-node simulator for the CAN vehicle monitor"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 dependencies = ["python-can>=4.3", "cantools>=39"]
 
 [project.optional-dependencies]
@@ -25,7 +25,7 @@ markers = ["vcan: needs a real vcan0 interface (Linux, sudo modprobe vcan)"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py39"
+target-version = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]

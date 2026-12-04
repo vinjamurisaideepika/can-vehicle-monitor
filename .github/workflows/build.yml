@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python: ["3.9", "3.12"]
+        python: ["3.10", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -58,16 +58,18 @@ jobs:
         run: python -m pytest -q
 
   vcan-integration:
-    runs-on: ubuntu-latest
+    # vcan lives in linux-modules-extra, which exists for the 24.04 runner kernel
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - name: Create vcan0
         run: |
-          sudo apt-get update && sudo apt-get install -y can-utils "linux-modules-extra-$(uname -r)"
-          sudo modprobe vcan
+          sudo apt-get update && sudo apt-get install -y can-utils
+          sudo modprobe vcan || {
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)" && sudo modprobe vcan; }
           sudo ip link add dev vcan0 type vcan
           sudo ip link set up vcan0
       - name: Install canmon
