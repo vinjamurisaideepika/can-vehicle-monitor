@@ -72,6 +72,10 @@ def render_live(mon: BusMonitor, now: float) -> str:
     return "\n".join(out)
 
 
+def hex_id(text: str) -> int:
+    return int(text, 16)
+
+
 def open_bus(args: argparse.Namespace) -> can.BusABC:
     kwargs = {"interface": args.interface, "channel": args.channel}
     if args.interface != "socketcan" and args.bitrate:
@@ -83,7 +87,7 @@ def open_bus(args: argparse.Namespace) -> can.BusABC:
 def cmd_monitor(args: argparse.Namespace) -> int:
     db = VehicleDatabase(args.dbc)
     sink = EventSink(args.events, echo=not args.live)
-    mon = BusMonitor(db, bitrate=args.bitrate, on_event=sink)
+    mon = BusMonitor(db, bitrate=args.bitrate, on_event=sink, ignore_ids=set(args.ignore))
     writer = can.Logger(args.log) if args.log else None
     deadline = time.time() + args.duration if args.duration else None
     next_draw = 0.0
@@ -146,7 +150,7 @@ def cmd_sim(args: argparse.Namespace) -> int:
 def cmd_report(args: argparse.Namespace) -> int:
     db = VehicleDatabase(args.dbc)
     sink = EventSink(args.events, echo=args.verbose)
-    mon = BusMonitor(db, bitrate=args.bitrate, on_event=sink)
+    mon = BusMonitor(db, bitrate=args.bitrate, on_event=sink, ignore_ids=set(args.ignore))
     last = None
     for msg in can.LogReader(args.logfile):
         mon.process(msg)
@@ -163,7 +167,7 @@ def cmd_serial(args: argparse.Namespace) -> int:
 
     db = VehicleDatabase(args.dbc)
     sink = EventSink(args.events, echo=True)
-    mon = BusMonitor(db, bitrate=args.bitrate, on_event=sink)
+    mon = BusMonitor(db, bitrate=args.bitrate, on_event=sink, ignore_ids=set(args.ignore))
     if args.file:
         with open(args.file, encoding="utf-8", errors="replace") as fh:
             for msg in parse_lines(fh):
@@ -228,6 +232,14 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--log", help="record raw frames (.log = candump format, .asc, .blf, .csv)")
     m.add_argument("--events", help="write detected events to this CSV")
     m.add_argument("--duration", type=float, help="stop after N seconds")
+    m.add_argument(
+        "--ignore",
+        type=hex_id,
+        action="append",
+        default=[],
+        metavar="ID",
+        help="hex ID to leave out of supervision (repeatable)",
+    )
     m.set_defaults(func=cmd_monitor)
 
     s = sub.add_parser("sim", help="simulate Engine ECU + Dashboard with fault injection")
@@ -257,6 +269,14 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--dbc", default=None)
     r.add_argument("--events", help="write detected events to this CSV")
     r.add_argument("-v", "--verbose", action="store_true", help="print every event")
+    r.add_argument(
+        "--ignore",
+        type=hex_id,
+        action="append",
+        default=[],
+        metavar="ID",
+        help="hex ID to leave out of supervision (repeatable)",
+    )
     r.set_defaults(func=cmd_report)
 
     se = sub.add_parser("serial", help="monitor via the nodes' UART frame log (no CAN adapter)")
@@ -266,6 +286,14 @@ def build_parser() -> argparse.ArgumentParser:
     se.add_argument("-b", "--bitrate", type=int, default=125_000)
     se.add_argument("--dbc", default=None)
     se.add_argument("--events")
+    se.add_argument(
+        "--ignore",
+        type=hex_id,
+        action="append",
+        default=[],
+        metavar="ID",
+        help="hex ID to leave out of supervision (repeatable); via the ESP32 use --ignore 2A0",
+    )
     se.set_defaults(func=cmd_serial)
 
     w = sub.add_parser("wire", help="show a frame's bit stream incl. stuff bits")

@@ -53,3 +53,15 @@ def test_example_lines_in_docs_are_valid_frames():
     for line in ("RX 0x0C0 [8] 2C 0B 57 73 2A 05 1D F2", "RX 0x3C0 [8] 12 37 22 05 00 00 01 CB"):
         msg = parse_line(line, default_ts=0.0)
         assert protocol.checksum_ok(msg.arbitration_id, bytes(msg.data))
+
+
+def test_serial_via_dashboard_ignores_its_own_id(tmp_path, capsys):
+    """The ESP32 does not receive its own DASH_STATUS, so it must not time out."""
+    log = tmp_path / "esp32.txt"
+    lines = [
+        f"RX 0x0C0 [8] {bytes(protocol.seal(0x0C0, bytes(8), i % 16)).hex(' ').upper()}"
+        for i in range(1, 30)
+    ]
+    log.write_text("\n".join(lines))
+    assert main(["serial", "--file", str(log), "--ignore", "2A0", "--ignore", "3C0"]) == 0
+    assert "0x2A0" not in capsys.readouterr().out.split("frames=")[0]
