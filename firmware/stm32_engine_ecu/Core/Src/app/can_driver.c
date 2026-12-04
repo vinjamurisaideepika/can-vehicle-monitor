@@ -13,9 +13,29 @@ static volatile uint16_t  s_rx_head, s_rx_tail;
 static volatile can_stats_t s_stats;
 
 /* ----------------------------------------------------------- init */
+#if CAN_BUS_OPEN_DRAIN
+/* CubeMX configures CAN TX as push-pull. Two push-pull outputs on one wire
+ * would short each other (one HIGH, one LOW), so TX becomes open-drain:
+ * LOW = dominant, released = recessive, held HIGH by the pull-ups. */
+static void bus_pins_open_drain(void)
+{
+    GPIO_InitTypeDef g = {0};
+    __HAL_RCC_GPIOA_CLK_ENABLE();
+    g.Pin       = CAN_BUS_RX_PIN | CAN_BUS_TX_PIN;
+    g.Mode      = GPIO_MODE_AF_OD;
+    g.Pull      = GPIO_PULLUP;
+    g.Speed     = GPIO_SPEED_FREQ_VERY_HIGH;
+    g.Alternate = GPIO_AF9_CAN1;
+    HAL_GPIO_Init(CAN_BUS_GPIO_PORT, &g);
+}
+#endif
+
 HAL_StatusTypeDef can_drv_init(CAN_HandleTypeDef *hcan)
 {
     s_hcan = hcan;
+#if CAN_BUS_OPEN_DRAIN
+    bus_pins_open_drain();
+#endif
     s_rx_head = s_rx_tail = 0;
     memset((void *)&s_stats, 0, sizeof s_stats);
 
