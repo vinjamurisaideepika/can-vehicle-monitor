@@ -199,7 +199,12 @@ def cmd_wire(args: argparse.Namespace) -> int:
         f"stuff bits: {len(stuffed) - len(raw)}   frame incl. intermission: {bits} bits "
         f"(worst case {worst_case_bits(len(data))})"
     )
-    print(f"on the wire at {args.bitrate // 1000} kbit/s: {bits / args.bitrate * 1e6:.0f} us")
+    sof_to_eof = bits - 3  # what a logic analyser shows: SOF .. end of EOF
+    print(
+        f"at {args.bitrate // 1000} kbit/s: SOF..EOF {sof_to_eof} bits = "
+        f"{sof_to_eof / args.bitrate * 1e6:.0f} us, with intermission "
+        f"{bits / args.bitrate * 1e6:.0f} us"
+    )
     return 0
 
 
