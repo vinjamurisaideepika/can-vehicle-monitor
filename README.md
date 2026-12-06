@@ -18,6 +18,8 @@ a DBC, and a test setup in which every fault can be reproduced without
 hardware. The [debugging case studies](#debugging-case-studies) describe the
 bugs I found and how.
 
+> **New to this project?** Start with the [beginner guide](docs/BEGINNER_GUIDE.md): plain-language explanation of the wiring, the folders, the code and the debugging steps.
+
 ---
 
 ## Architecture
