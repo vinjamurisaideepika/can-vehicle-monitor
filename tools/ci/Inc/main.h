@@ -1,4 +1,4 @@
-/* CI stand-in for the CubeMX-generated main.h (same pin labels). */
+/* main.h for the command-line build: same pin labels as the CubeMX project. */
 #ifndef __MAIN_H
 #define __MAIN_H
 #include "stm32f4xx_hal.h"

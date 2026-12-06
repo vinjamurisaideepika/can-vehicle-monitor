@@ -208,6 +208,28 @@ def cmd_wire(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_faultsim(args: argparse.Namespace) -> int:
+    from .faultconf import recovery_time_ms, simulate_tx_errors
+
+    data = bytes.fromhex(args.data)
+    run = simulate_tx_errors(args.fault, int(args.id, 16), data, args.bitrate, args.attempts)
+    print(f"fault={args.fault} ID 0x{args.id.upper()} @ {args.bitrate // 1000} kbit/s (model)")
+    print(f"{'attempt':>7} {'t [ms]':>8} {'TEC':>4}  state")
+    last_state = None
+    for a in run.attempts:
+        if a.state != last_state or a is run.attempts[-1]:
+            print(f"{a.n:>7} {a.t_ms:>8.3f} {a.tec:>4}  {a.state}")
+            last_state = a.state
+    if run.bus_off_at_ms is not None:
+        print(
+            f"bus-off after {len(run.attempts)} attempts = {run.bus_off_at_ms:.3f} ms; "
+            f"recovery needs >= {recovery_time_ms(args.bitrate):.3f} ms of idle bus"
+        )
+    else:
+        print(f"no bus-off after {len(run.attempts)} attempts: TEC stays at {run.attempts[-1].tec}")
+    return 0
+
+
 # -------------------------------------------------------------------- main
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="canmon", description=__doc__)
@@ -306,6 +328,14 @@ def build_parser() -> argparse.ArgumentParser:
     w.add_argument("data", help="hex bytes, e.g. 2C0B57732A051DF2")
     w.add_argument("-b", "--bitrate", type=int, default=125_000)
     w.set_defaults(func=cmd_wire)
+
+    fs = sub.add_parser("faultsim", help="model TEC/error states for a frame that always fails")
+    fs.add_argument("fault", choices=["ack", "bit0"])
+    fs.add_argument("--id", default="0C0")
+    fs.add_argument("--data", default="2C0B57732A051DF2")
+    fs.add_argument("--attempts", type=int, default=200)
+    fs.add_argument("-b", "--bitrate", type=int, default=125_000)
+    fs.set_defaults(func=cmd_faultsim)
     return p
 
 

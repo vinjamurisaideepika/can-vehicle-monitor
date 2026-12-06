@@ -17,17 +17,26 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi
 
       - name: Fetch STM32 HAL + CMSIS
-        working-directory: tools/ci
-        run: |
-          mkdir -p vendor && cd vendor
-          git clone --depth 1 https://github.com/STMicroelectronics/stm32f4xx_hal_driver.git
-          git clone --depth 1 https://github.com/STMicroelectronics/cmsis_device_f4.git
-          git clone --depth 1 --filter=blob:none --sparse https://github.com/ARM-software/CMSIS_5.git
-          cd CMSIS_5 && git sparse-checkout set CMSIS/Core/Include
+        run: make -C tools/ci deps
 
       - name: Build
         working-directory: tools/ci
         run: make
+
+  esp32-sketch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile the ESP32-S3 dashboard sketch
+        uses: arduino/compile-sketches@v1
+        with:
+          fqbn: esp32:esp32:esp32s3
+          platforms: |
+            - name: esp32:esp32
+              source-url: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          sketch-paths: |
+            - firmware/esp32s3_dashboard_node
+          enable-warnings-report: true
 
   shared-code:
     runs-on: ubuntu-latest

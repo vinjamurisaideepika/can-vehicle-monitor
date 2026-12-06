@@ -1,9 +1,11 @@
-# Command-line build used by GitHub Actions to prove the firmware compiles.
-# (Day to day you build in STM32CubeIDE; see docs/cubemx-config.md.)
+# Command-line firmware build for the Engine ECU (also used by GitHub Actions).
 #
-#   make HAL_DIR=... CMSIS_DEVICE_DIR=... CMSIS_CORE_DIR=...
+#   make deps     clone STM32F4 HAL + CMSIS into vendor/ (once)
+#   make -j       build build/firmware.elf (+ .bin)
+#   make flash    program the Nucleo through the on-board ST-LINK (OpenOCD)
 #
-# Override APP_DIR to reuse this Makefile for another project.
+# HAL_DIR / CMSIS_DEVICE_DIR / CMSIS_CORE_DIR point at existing copies instead
+# of vendor/.
 HAL_DIR          ?= vendor/stm32f4xx_hal_driver
 CMSIS_DEVICE_DIR ?= vendor/cmsis_device_f4
 CMSIS_CORE_DIR   ?= vendor/CMSIS_5/CMSIS/Core
@@ -44,11 +46,22 @@ $(BUILD)/startup.o: $(CMSIS_DEVICE_DIR)/Source/Templates/gcc/startup_stm32f446xx
 
 $(TARGET): $(OBJS)
 	$(CC) $(OBJS) $(LDFLAGS) -o $@
+	arm-none-eabi-objcopy -O binary $@ $(BUILD)/firmware.bin
 	arm-none-eabi-size $@
+
+deps:
+	mkdir -p vendor
+	[ -d vendor/stm32f4xx_hal_driver ] || git clone --depth 1 https://github.com/STMicroelectronics/stm32f4xx_hal_driver.git vendor/stm32f4xx_hal_driver
+	[ -d vendor/cmsis_device_f4 ] || git clone --depth 1 https://github.com/STMicroelectronics/cmsis_device_f4.git vendor/cmsis_device_f4
+	[ -d vendor/CMSIS_5 ] || ( git clone --depth 1 --filter=blob:none --sparse https://github.com/ARM-software/CMSIS_5.git vendor/CMSIS_5 && \
+	  git -C vendor/CMSIS_5 sparse-checkout set CMSIS/Core/Include )
+
+flash: $(TARGET)
+	openocd -f board/st_nucleo_f4.cfg -c "program $(TARGET) verify reset exit"
 
 $(BUILD):
 	mkdir -p $@
 
 clean:
 	rm -rf $(BUILD)
-.PHONY: all clean
+.PHONY: all clean deps flash
