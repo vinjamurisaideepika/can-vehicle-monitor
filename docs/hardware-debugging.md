@@ -1,15 +1,15 @@
 # Hardware debugging lab
 
-Step-by-step bring-up and fault tests for the real boards. Each step says
-what to do and what to expect. Expected values come from the CAN standard,
-from calculation or from the canmon models (`canmon wire`, `canmon
-faultsim`), and are marked as such. Work through it top to bottom: every
-step assumes the previous one passed.
+My bring-up and fault-test procedure for the real boards. Each step lists
+the action and the expected result. Expected values come from the CAN
+standard, from calculation or from the canmon models (`canmon wire`,
+`canmon faultsim`), and are marked as such. The steps build on each other,
+so I run them top to bottom.
 
 **Status:** all steps below are verified in simulation and on SocketCAN
 `vcan0` (CI). Hardware validation on the boards is in progress.
 
-Equipment (nothing else is needed): NUCLEO-F446RE, ESP32-S3 DevKit,
+Equipment (this is all I have on the bench): NUCLEO-F446RE, ESP32-S3 DevKit,
 breadboard, jumper wires, USB logic analyser (8 ch, up to 24 MS/s) with
 PulseView. There is no multimeter or oscilloscope, so every electrical
 check below is done with the logic analyser or with the firmware's own
@@ -48,7 +48,7 @@ bus row (PA11 + PA12), sample rate 24 MHz.
   stuff-bit positions, SOF..EOF duration as printed.
 * Rising edge: zoom on a LOW → HIGH transition and count the samples from
   the bit boundary to the first HIGH sample (41.7 ns each). Expected from
-  the pull-up estimate in [wiring.md](wiring.md#limits-be-honest-about-them):
+  the pull-up estimate in [wiring.md](wiring.md#limits):
   well under 1.5 µs, far before the 6.3 µs sample point.
 
 Expected (generated with `canmon wire 0C0 2C0B57732A051DF2`): shortest pulse 8.0 µs, frame SOF..EOF **114 bits = 912 µs**, 6 stuff bits. Reference waveform: [docs/img/frame-0x0C0-bitstream.png](img/frame-0x0C0-bitstream.png).
@@ -59,7 +59,7 @@ Take the ESP32's two wires (GPIO4, GPIO5) out of the bus row. See README
 case study 4. Run `status` once per second for 10 s.
 
 Expected (model, `canmon faultsim ack`; the `status` command samples once
-per second, so on the board you only see the final value):
+per second, so the board only shows the final value):
 
 | attempt | time after unplugging | TEC | bus state | last-error |
 |---|---|---|---|---|
@@ -138,7 +138,7 @@ The ESP32 is not affected; it reports ENGINE_TIMEOUT while the ECU is off the bu
 
 Expected timing (model, `canmon faultsim bit0`): bus-off **5.6 ms** after the TX wire is pulled (32 failed attempts, TEC 256). After putting it back, the ECU waits for the next 1 s recovery attempt, then needs at least 11.264 ms of idle bus (128 × 11 bits), so RUNNING comes back within about 1 s.
 
-## Error code cheat sheet
+## Error codes and likely causes
 
 | bxCAN LEC (`status`) | SocketCAN error frame (`candump -e`) | Typical cause on this setup |
 |---|---|---|

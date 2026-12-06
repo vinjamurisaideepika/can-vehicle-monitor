@@ -12,11 +12,12 @@ DBC file, checks every frame end to end and makes faults visible.
 | **Dashboard** | ESP32-S3, TWAI driver | validates frames (checksum, counter, timeout), raises warnings, sends DASH_STATUS |
 | **canmon** | Linux / any PC, Python | DBC decoding, E2E checks, cycle-time supervision, error-frame decoding, bus load, two-node simulator with fault injection |
 
-**What this project shows:** interrupt-driven firmware, a node state machine
-with error and bus-off handling, a message database shared by C, Python and
-a DBC, and a test setup in which every fault can be reproduced without
-hardware. The [debugging case studies](#debugging-case-studies) describe the
-bugs I found and how.
+I built this to learn CAN from the controller registers up: interrupt-driven
+firmware, a node state machine with error and bus-off handling, a message
+database shared by C, Python and a DBC, and a test setup in which I can
+reproduce every fault without hardware. The
+[debugging case studies](#debugging-case-studies) describe the bugs I found
+and how I found them.
 
 ---
 
@@ -56,7 +57,7 @@ firmware/esp32s3_dashboard_node/  Arduino sketch (TWAI)
 host/canmon/                  monitor, simulator, DBC, E2E, error frames, wire-level bit stuffing
 host/tests/                   pytest: C-vs-DBC check, fault scenarios, vcan0 integration
 tests/                        C unit tests of firmware logic (gcc, ASan + UBSan)
-tools/ci/                     command-line STM32 build for GitHub Actions
+tools/ci/                     command-line STM32 build + flash (also used by CI)
 docs/                         wiring, CubeMX settings, DBC, hardware debugging lab
 ```
 
@@ -118,6 +119,26 @@ verdict: PROBLEMS FOUND
 | `wire 0C0 2C0B57732A051DF2` | prints the frame's bit stream with stuff bits, to compare with a logic-analyser capture |
 | `faultsim ack\|bit0` | ISO 11898-1 error-counter model: how TEC and the error state evolve when every attempt fails |
 
+## Building and flashing the boards
+
+```bash
+# STM32 Engine ECU (arm-none-eabi-gcc + OpenOCD)
+make -C tools/ci deps        # STM32F4 HAL + CMSIS into tools/ci/vendor (once)
+make -C tools/ci -j          # build/firmware.elf + firmware.bin
+make -C tools/ci flash       # program the Nucleo over the on-board ST-LINK
+
+# ESP32-S3 Dashboard (arduino-cli, Arduino-ESP32 core 3.x)
+arduino-cli core install esp32:esp32
+arduino-cli compile --fqbn esp32:esp32:esp32s3 firmware/esp32s3_dashboard_node
+arduino-cli upload  --fqbn esp32:esp32:esp32s3 -p /dev/cu.usbmodem* firmware/esp32s3_dashboard_node
+
+./check.sh                   # every check CI runs: C tests, Python tests, lint, cross-build
+```
+
+Both consoles run at 115200 baud. The bus wiring is in
+[docs/wiring.md](docs/wiring.md), the bring-up order in
+[docs/hardware-debugging.md](docs/hardware-debugging.md).
+
 ## Message database
 
 | ID | Name | Sender | Period | Content |
@@ -161,7 +182,7 @@ ESP32-S3 RGB LED: green = OK, yellow = warning, red = timeout or bus error.
 
 ### UART console (STM32, 115200 baud)
 
-| Command | What you will see |
+| Command | Expected result |
 |---|---|
 | `drive accel` (or press B1) | speed and rpm rise; above 130 km/h the dashboard raises OVERSPEED |
 | `fuel 5` | dashboard raises LOW_FUEL |
@@ -178,9 +199,10 @@ the wired-AND behaviour CAN needs (dominant LOW wins). Only for a short
 breadboard bus; see **[docs/wiring.md](docs/wiring.md)** and
 **[docs/cubemx-config.md](docs/cubemx-config.md)**.
 
-**Bench kit:** NUCLEO-F446RE, ESP32-S3, breadboard, jumper wires, USB logic
-analyser (PulseView). All debugging is done with the logic analyser's CAN
-decoder, the firmware's own diagnostics and the PC tools below.
+**My bench:** NUCLEO-F446RE, ESP32-S3, breadboard, jumper wires, USB logic
+analyser (PulseView). I debug with the logic analyser's CAN decoder, the
+firmware's own diagnostics and the PC tools below; there is no oscilloscope
+or CAN adapter.
 
 ## How it is tested
 

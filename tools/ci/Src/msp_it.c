@@ -1,6 +1,7 @@
 /**
- * CI stand-in for stm32f4xx_hal_msp.c and stm32f4xx_it.c (CubeMX generates
- * both). The MSP functions route pins to peripherals and enable clocks;
+ * MSP init and interrupt handlers for the command-line build (the
+ * equivalent of CubeMX's stm32f4xx_hal_msp.c + stm32f4xx_it.c).
+ * The MSP functions route pins to peripherals and enable clocks;
  * the IRQ handlers forward interrupts into the HAL.
  */
 #include "main.h"

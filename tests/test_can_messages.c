@@ -1,6 +1,6 @@
 /**
  * Host unit tests for firmware/common/can_messages.h.
- * Runs on your Mac/PC (no hardware):  make -C tests
+ * Runs on the host (no hardware):  make -C tests
  */
 #include <assert.h>
 #include <stdio.h>

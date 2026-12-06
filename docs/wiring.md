@@ -1,10 +1,10 @@
 # Wiring: a CAN bus with only jumper wires
 
 A real CAN bus uses transceiver chips (MCP2551, TJA1050, SN65HVD230) that
-drive two differential wires, CANH and CANL. This setup has none, and no
-diodes or resistors either. For a short bus on one breadboard the two CAN
+drive two differential wires, CANH and CANL. I don't have transceivers,
+diodes or resistors. For a short bus on one breadboard the two CAN
 controllers can still share **one wire**, because CAN only needs a
-**wired-AND** bus.
+**wired-AND** bus, and that is how I built it.
 
 Parts used: NUCLEO-F446RE, ESP32-S3 DevKit, breadboard, jumper wires,
 USB logic analyser. Nothing else.
@@ -39,9 +39,9 @@ node sees its own bits (needed for arbitration) and the other node's ACK.
   GND (Nucleo) ──────────────── GND (ESP32-S3) ──────────── GND (analyser)   ← mandatory
 ```
 
-> ⚠ **Flash both boards before connecting the bus.** An old sketch or
-> CubeMX default that drives these pins push-pull could fight the other
-> board. The firmware in this repo switches TX to open-drain at start-up.
+> **Both boards are flashed before the bus wire goes in.** An old sketch or
+> a CubeMX default that drives these pins push-pull would fight the other
+> board. This firmware switches TX to open-drain at start-up.
 
 ## Pin map
 
@@ -51,7 +51,7 @@ node sees its own bits (needed for arbitration) and the other node's ACK.
 | CAN RX ← bus line | PA11 (CAN1_RX) | Morpho **CN10 pin 14** | GPIO5 |
 | GND | GND | CN6 / CN10 pin 9 | GND |
 
-## Limits (be honest about them)
+## Limits
 
 * **Short and on one breadboard only.** This is not a vehicle bus: no
   differential signal, no termination, no noise immunity.
@@ -64,12 +64,11 @@ node sees its own bits (needed for arbitration) and the other node's ACK.
   capacitance; the logic analyser shows the real value, see below.)
 * The falling (dominant) edge is fast because the pin actively pulls LOW.
   Resynchronisation uses that edge, which is why the slow rise is tolerable.
-* **If you see stuff/form errors:** keep wires short, remove the analyser
-  probe to check if it adds too much load, or lower the bit rate to
-  **50 kbit/s** on both nodes (STM32 prescaler 60; ESP32
-  `TWAI_TIMING_CONFIG_50KBITS()`).
-* Transistors and capacitors from the kit are **not needed**. Do not put a
-  capacitor on the bus line: it slows the rising edge even more.
+* **Stuff/form errors** point to the rising edge: shorter wires, the analyser
+  probe removed to rule out its load, or **50 kbit/s** on both nodes
+  (STM32 prescaler 60; ESP32 `TWAI_TIMING_CONFIG_50KBITS()`).
+* The transistors and capacitors in my kit are **not used** here. A
+  capacitor on the bus line would slow the rising edge even more.
 
 ## Logic analyser
 

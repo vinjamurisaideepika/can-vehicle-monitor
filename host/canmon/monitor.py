@@ -91,7 +91,7 @@ class BusMonitor:
         self.on_event = on_event
         self.error_frame_holdoff_s = error_frame_holdoff_s
 
-        # ignore_ids: e.g. the node you listen through does not receive its own frames
+        # ignore_ids: e.g. the node used as listener does not receive its own frames
         self.ignore_ids = frozenset(ignore_ids)
         self.stats: dict[int, MessageStats] = {
             fid: MessageStats(info.name, info.cycle_ms)
